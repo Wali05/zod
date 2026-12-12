@@ -1,3 +1,4 @@
+import vm from "node:vm";
 import { expect, expectTypeOf, test } from "vitest";
 import { z } from "zod/v4";
 
@@ -28,6 +29,88 @@ test("catch replace wrong types", () => {
   expect(z.string().catch("default").parse(new Map())).toBe("default");
   expect(z.string().catch("default").parse(new Set())).toBe("default");
   expect(z.string().catch("default").parse({})).toBe("default");
+});
+
+test("a constant catch value is copied per parse, a callback's result is not", () => {
+  const cases: [z.ZodType, unknown][] = [
+    [z.array(z.string()), ["a"]],
+    [z.date(), new Date(0)],
+  ];
+  for (const [inner, value] of cases) {
+    const schema = inner.catch(value);
+    const first = schema.parse(1);
+    expect(first).toEqual(value);
+    expect(first).not.toBe(value);
+    expect(schema.parse(1)).not.toBe(first);
+  }
+
+  const shared = ["a"];
+  expect(
+    z
+      .array(z.string())
+      .catch(() => shared)
+      .parse(1)
+  ).toBe(shared);
+});
+
+test("a constant catch copies cross-realm arrays and preserves Array subclasses", () => {
+  const array = z.array(z.number());
+  const schema = array.catch(vm.runInNewContext("[]"));
+  schema.parse(null).push(1);
+  expect(schema.parse(null)).toEqual([]);
+
+  class MyArray extends Array<number> {}
+  const sub = new MyArray();
+  expect(array.catch(sub).parse(null)).toBe(sub);
+});
+
+test("a constant catch copies regex match metadata", () => {
+  const fallback = /b/.exec("abc")!;
+  const schema = z.array(z.string()).catch(fallback);
+  const first = schema.parse(null);
+  expect(first).not.toBe(fallback);
+  expect(first).not.toBe(schema.parse(null));
+  expect(first).toHaveProperty("index", 1);
+  expect(first).toHaveProperty("input", "abc");
+});
+
+test("a constant catch copies non-enumerable properties", () => {
+  const fallback = Object.defineProperty({}, "hidden", { value: 42 });
+  const schema = z.object({}).catch(fallback);
+  const first = schema.parse(null);
+  expect(first).not.toBe(fallback);
+  expect(first).not.toBe(schema.parse(null));
+  expect(Object.getOwnPropertyDescriptors(first)).toEqual(Object.getOwnPropertyDescriptors(fallback));
+});
+
+test("a constant catch copies getters without invoking them", () => {
+  const fallback = {
+    get value() {
+      throw new Error("unexpected getter call");
+    },
+  };
+  const result = z.looseObject({}).catch(fallback).parse(null);
+  expect(Object.getOwnPropertyDescriptors(result)).toEqual(Object.getOwnPropertyDescriptors(fallback));
+});
+
+test("a constant catch copies objects with a null prototype", () => {
+  const fallback = Object.create(null);
+  const schema = z.object({}).catch(fallback);
+  const first = schema.parse(null);
+  expect(first).not.toBe(fallback);
+  expect(first).not.toBe(schema.parse(null));
+  expect(Object.getPrototypeOf(first)).toBeNull();
+});
+
+test("a constant catch preserves Map subclasses", () => {
+  class MyMap extends Map<string, number> {
+    isEmpty() {
+      return this.size === 0;
+    }
+  }
+  const result = z.instanceof(MyMap).catch(new MyMap()).parse(null);
+  expect(result).toBeInstanceOf(MyMap);
+  expect(result.isEmpty()).toBe(true);
 });
 
 test("catch with transform", () => {

@@ -4155,6 +4155,8 @@ export const $ZodDefault: core.$constructor<$ZodDefault> = /*@__PURE__*/ core.$c
     // inst._zod.qin = "true";
     inst._zod.optin = "defaulted";
     util.defineLazyInternal(inst, "values", (zod) => zod.def.innerType._zod.values);
+    const descriptor = Object.getOwnPropertyDescriptor(def, "defaultValue");
+    const cloneDefault = !!descriptor && !descriptor.get;
 
     inst._zod.parse = (payload, ctx) => {
       if (ctx.direction === "backward") {
@@ -4163,25 +4165,24 @@ export const $ZodDefault: core.$constructor<$ZodDefault> = /*@__PURE__*/ core.$c
 
       // Forward direction (decode): apply defaults for undefined input
       if (payload.value === undefined) {
-        payload.value = def.defaultValue;
         /**
          * $ZodDefault returns the default value immediately in forward direction.
          * It doesn't pass the default value into the validator ("prefault"). There's no reason to pass the default value through validation. The validity of the default is enforced by TypeScript statically. Otherwise, it's the responsibility of the user to ensure the default is valid. In the case of pipes with divergent in/out types, you can specify the default on the `in` schema of your ZodPipe to set a "prefault" for the pipe.   */
-        return payload;
+        return handleDefaultResult(payload, def, cloneDefault);
       }
       // Forward direction: continue with default handling
       const result = def.innerType._zod.run(payload, ctx);
       if (result instanceof Promise) {
-        return result.then((result) => handleDefaultResult(result, def));
+        return result.then((result) => handleDefaultResult(result, def, cloneDefault));
       }
-      return handleDefaultResult(result, def);
+      return handleDefaultResult(result, def, cloneDefault);
     };
   }
 );
 
-function handleDefaultResult(payload: ParsePayload, def: $ZodDefaultDef) {
+function handleDefaultResult(payload: ParsePayload, def: $ZodDefaultDef, cloneDefault: boolean) {
   if (payload.value === undefined) {
-    payload.value = def.defaultValue;
+    payload.value = cloneDefault ? util.shallowClone(def.defaultValue) : def.defaultValue;
   }
   return payload;
 }

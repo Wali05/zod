@@ -1,7 +1,7 @@
 // Traversal pattern adapted from Jaen's v3 `mapOnSchema` (Apache-2.0): https://gist.github.com/jaens/7e15ae1984bb338c86eb5e452dee3010
 
 import * as schemas from "./schemas.js";
-import { clone } from "./util.js";
+import { clone, mergeDefs } from "./util.js";
 
 const RESOLVING: unique symbol = Symbol("z.visit/resolving");
 type Resolving = typeof RESOLVING;
@@ -137,7 +137,8 @@ export function visit(schema: schemas.SomeType, fnOrHandlers: VisitFn | VisitHan
       case "promise":
       case "success": {
         const newInner = run(def.innerType);
-        return newInner === def.innerType ? s : clone(s, { ...def, innerType: newInner });
+        // a spread would freeze the `defaultValue` getter into one shared value
+        return newInner === def.innerType ? s : clone(s, mergeDefs(def, { innerType: newInner }));
       }
       case "pipe": {
         const newIn = run(def.in);

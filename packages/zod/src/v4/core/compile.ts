@@ -1665,21 +1665,13 @@ function generateWrapperCheck(doc: Doc, ctx: CompileContext, schema: SomeType, a
 }
 
 function generateDefaultCheck(doc: Doc, ctx: CompileContext, schema: SomeType, accessor: string): string {
-  const def = schema._zod.def as unknown as { innerType: SomeType };
-
-  // `defaultValue` is an accessor on schemas built through the classic/mini
-  // factories and a plain data property on ones rebuilt programmatically
-  // (deepPartial and friends). Read it off the def either way — taking only
-  // `descriptor.get` silently dropped the default for the second kind, so
-  // `.default(v)` compiled to `undefined` instead of `v`.
-  const descriptor = Object.getOwnPropertyDescriptor(schema._zod.def, "defaultValue");
-  const defaultGetter = descriptor
-    ? () => (schema._zod.def as unknown as { defaultValue: unknown }).defaultValue
-    : undefined;
+  const def = schema._zod.def as unknown as { innerType: SomeType; defaultValue: unknown };
+  const descriptor = Object.getOwnPropertyDescriptor(def, "defaultValue");
+  const defaultGetter = () => def.defaultValue;
 
   // prefault differs from default: undefined-input is first replaced with the prefault value, then run through the inner schema.
   if (schema._zod.def.type === "prefault") {
-    if (!defaultGetter) {
+    if (!descriptor) {
       return generateCheck(doc, ctx, def.innerType, accessor);
     }
     const defaultFn = addConstant(ctx, defaultGetter);
@@ -1692,19 +1684,19 @@ function generateDefaultCheck(doc: Doc, ctx: CompileContext, schema: SomeType, a
   const outputVar = newVar(ctx);
 
   // Default allows undefined (replaces with default value), otherwise validates inner type
-  if (defaultGetter) {
-    const defaultFn = addConstant(ctx, defaultGetter);
-    const cloneFn = addConstant(ctx, util.shallowClone);
+  if (descriptor) {
+    const read = `${addConstant(ctx, defaultGetter)}()`;
+    // only data properties bypass the getter's copy
+    const fallback = descriptor.get ? read : `${addConstant(ctx, util.shallowClone)}(${read})`;
     doc.write(`let ${outputVar};`);
     doc.write(`if (${accessor} === undefined) {`);
     doc.indented((d) => {
-      // Shallow-clone the default so callers can mutate the result without affecting subsequent parses (#5855 — also covers Map/Set).
-      d.write(`${outputVar} = ${cloneFn}(${defaultFn}());`);
+      d.write(`${outputVar} = ${fallback};`);
     });
     doc.write(`} else {`);
     doc.indented((d) => {
       const innerOutput = generateCheck(d, ctx, def.innerType, accessor);
-      d.write(`${outputVar} = ${innerOutput} === undefined ? ${cloneFn}(${defaultFn}()) : ${innerOutput};`);
+      d.write(`${outputVar} = ${innerOutput} === undefined ? ${fallback} : ${innerOutput};`);
     });
     doc.write(`}`);
   } else {

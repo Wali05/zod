@@ -376,6 +376,53 @@ test("mutations on defaulted Set do not affect subsequent parses", () => {
   expect(result2.has("item1")).toBe(false);
 });
 
+test("Date default and prefault are copied per parse, top-level and nested", () => {
+  const d = z.date().default(new Date(0));
+  const p = z.date().prefault(new Date(0));
+  const o = z.object({ d, p });
+  d.parse(undefined).setTime(1);
+  p.parse(undefined).setTime(1);
+  const first = o.parse({});
+  first.d.setTime(1);
+  first.p.setTime(1);
+  expect([d.parse(undefined), p.parse(undefined), o.parse({})]).toEqual([
+    new Date(0),
+    new Date(0),
+    { d: new Date(0), p: new Date(0) },
+  ]);
+
+  expect(z.date().default(new Date(Number.NaN)).parse(undefined).getTime()).toBeNaN();
+  // a subclass is passed through rather than rebuilt from its timestamp
+  const sub = new (class extends Date {})(0);
+  expect(z.date().default(sub).parse(undefined)).toBe(sub);
+  const shared = new Date(0);
+  expect(
+    z
+      .date()
+      .default(() => shared)
+      .parse(undefined)
+  ).toBe(shared);
+});
+
+test("a default rebuilt with a spread definition is copied per parse", () => {
+  const schema = z.array(z.string()).default([]);
+  const rebuilt = schema.clone({ ...schema.def });
+  for (const parser of [rebuilt, z.compile(rebuilt)]) {
+    parser.parse(undefined).push("a");
+    expect(parser.parse(undefined)).toEqual([]);
+  }
+});
+
+test("a default rebuilt by z.output, z.input or z.deepPartial is still copied per parse", () => {
+  const date = z.date().pipe(z.date());
+  const schemas = [
+    z.output(date.default(new Date(0))),
+    z.input(date.prefault(new Date(0))),
+    z.deepPartial(z.object({ a: z.string() }).default({ a: "a" })),
+  ];
+  for (const schema of schemas) expect(schema.parse(undefined)).not.toBe(schema.parse(undefined));
+});
+
 test("direction-aware defaults", () => {
   const schema = z.string().default("hello");
 

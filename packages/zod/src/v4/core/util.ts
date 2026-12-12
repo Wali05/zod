@@ -569,10 +569,28 @@ export function isPlainObject(o: any): o is Record<PropertyKey, unknown> {
 }
 
 export function shallowClone(o: any): any {
-  if (isPlainObject(o)) return { ...o };
-  if (Array.isArray(o)) return [...o];
-  if (o instanceof Map) return new Map(o);
-  if (o instanceof Set) return new Set(o);
+  if (typeof o !== "object" || o === null) return o;
+  const proto = Object.getPrototypeOf(o);
+  if (Array.isArray(o)) {
+    if (!Array.isArray(proto)) return o;
+    const keys = Reflect.ownKeys(o);
+    // only extra properties follow length in array key order
+    if (keys[keys.length - 1] === "length") return [...o];
+    return Object.defineProperties([], Object.getOwnPropertyDescriptors<object>(o));
+  }
+  if (proto === Object.prototype) {
+    if (Object.getOwnPropertySymbols(o).length) return objectClone(o);
+    for (const key of Object.getOwnPropertyNames(o)) {
+      const desc = Object.getOwnPropertyDescriptor(o, key);
+      if (!desc?.writable || !desc.enumerable || !desc.configurable) return objectClone(o);
+    }
+    return { ...o };
+  }
+  if (proto === null || isPlainObject(o)) return objectClone(o);
+  const ctor = o.constructor;
+  if (ctor === Map && o instanceof Map) return new Map(o);
+  if (ctor === Set && o instanceof Set) return new Set(o);
+  if (ctor === Date && o instanceof Date) return new Date(o);
   return o;
 }
 
@@ -1323,7 +1341,7 @@ export const CONSTANT_CATCH = "~constantCatch";
 
 /** Wraps a constant catch value in a thunk tagged with {@link CONSTANT_CATCH}. */
 export function constantCatch<T>(value: T): () => T {
-  const fn = () => value;
+  const fn = () => shallowClone(value);
   (fn as { [CONSTANT_CATCH]?: boolean })[CONSTANT_CATCH] = true;
   return fn;
 }

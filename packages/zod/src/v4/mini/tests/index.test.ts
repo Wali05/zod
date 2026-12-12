@@ -713,6 +713,25 @@ test("z.catch", () => {
   expect(z.parse(c, 1234)).toEqual("1issues");
 });
 
+test("a static z.catch, z._default or z.prefault value is copied per parse", () => {
+  const cases = [
+    [z.catch(z.array(z.string()), []), 1],
+    [z._default(z.date(), new Date(0)), undefined],
+    [z.prefault(z.date(), new Date(0)), undefined],
+  ] as const;
+  for (const [schema, input] of cases) expect(z.parse(schema, input)).not.toBe(z.parse(schema, input));
+});
+
+test("z._default calls its factory per parse after .check()", () => {
+  let i = 0;
+  const schema = z._default(z.array(z.number()), () => [++i]).check(z.refine(() => true));
+  expect(z.parse(schema, undefined)).toEqual([1]);
+  expect(z.parse(schema, undefined)).toEqual([2]);
+  const compiled = z.compile(schema);
+  expect(z.parse(compiled, undefined)).toEqual([3]);
+  expect(z.parse(compiled, undefined)).toEqual([4]);
+});
+
 test("z.nan", () => {
   const a = z.nan();
   type a = z.output<typeof a>;

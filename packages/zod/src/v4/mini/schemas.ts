@@ -75,15 +75,14 @@ export const ZodMiniType: core.$constructor<ZodMiniType> = /*@__PURE__*/ core.$c
     check(...checks) {
       const def = this.def;
       return this.clone(
-        {
-          ...def,
+        util.mergeDefs(def, {
           checks: [
             ...(def.checks ?? []),
             ...checks.map((ch) =>
               typeof ch === "function" ? { _zod: { check: ch, def: { check: "custom" }, onattach: [] } } : ch
             ),
           ],
-        },
+        }),
         { parent: true }
       );
     },
